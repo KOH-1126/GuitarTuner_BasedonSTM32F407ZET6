@@ -1,18 +1,15 @@
-% Receive FFT magnitude frames from UART and plot them as a bar chart.
+% Plot weighted HPS spectrum frames sent by the STM32.
 %
-% Expected MCU output:
-%   Send 513 magnitude values for one FFT frame.
-%   The script accepts comma/space/tab separated values, optional text prefix,
-%   and frames split across multiple UART lines.
+% Expected MCU frame:
+%   HPS:v0,v1,v2,...,v512\r\n
+% It also accepts a bare CSV frame:
+%   v0,v1,v2,...,v512\r\n
 %
-% Example accepted lines:
-%   FFT: 12,34,56,78,...
-%   12 34 56 78 ...
-%   bin0=12, bin1=34, bin2=56
+% This script parses the serial byte stream directly instead of using
+% readline(), so it can resync when MATLAB starts in the middle of a frame.
 
 clear; clc;
 
-%% User settings
 port = "COM8";
 baudrate = 256000;
 
@@ -20,84 +17,146 @@ sampleRateHz = 4000;
 fftSize = 1024;
 binCount = fftSize / 2 + 1;
 
-maxPlotFrequencyHz = 500;
-serialTimeoutSeconds = 2;
-xAxisMode = "bin";   % "bin" or "frequency"
+xAxisMode = "bin";       % "bin" or "frequency"
+maxBufferedChars = 60000;
+statusPeriodSeconds = 2;
+debugPreviewPeriodSeconds = 2;
 
-%% Serial setup
-dev = serialport(port, baudrate, "Timeout", serialTimeoutSeconds);
-configureTerminator(dev, "LF");
+header = 'HPS:';
+crChar = char(13);
+lfChar = newline;
+
+dev = serialport(port, baudrate, "Timeout", 0.05);
 flush(dev);
 
-freqAxisHz = (0:binCount - 1) * sampleRateHz / fftSize;
-
 if xAxisMode == "frequency"
-    xAxis = freqAxisHz;
+    xData = (0:(binCount - 1)) * sampleRateHz / fftSize;
     xLabelText = "Frequency (Hz)";
-    xLimit = [0 sampleRateHz / 2];
 else
-    xAxis = 0:binCount - 1;
+    xData = 0:(binCount - 1);
     xLabelText = "FFT bin";
-    xLimit = [0 binCount - 1];
 end
 
-figure("Name", "FFT Magnitude From UART");
-barHandle = bar(xAxis, zeros(1, binCount));
+figureHandle = figure("Name", "STM32 HPS Spectrum");
+barHandle = bar(xData, zeros(1, binCount), 0.85);
 grid on;
+title("Weighted HPS spectrum");
 xlabel(xLabelText);
-ylabel("Magnitude");
-title("FFT magnitude before HPS");
-xlim(xLimit);
+ylabel("Weighted log-HPS score");
+xlim([xData(1), xData(end)]);
+ylim([-0.05, 1.0]);
 
-frameValues = [];
-frameIndex = 0;
+rxBuffer = '';
+frameCount = 0;
+droppedFrameCount = 0;
+lastStatusTime = tic;
+lastDebugPreviewTime = tic;
 
-disp("Listening on " + port + " at " + baudrate + " baud...");
-disp("Close the figure window or press Ctrl+C to stop.");
+fprintf("Listening on %s at %d baud...\n", port, baudrate);
+fprintf("Close the figure window or press Ctrl+C to stop.\n");
 
-%% Receive loop
-while isvalid(barHandle)
-    if dev.NumBytesAvailable == 0
-        pause(0.02);
-        continue;
+while ishandle(figureHandle)
+    bytesAvailable = dev.NumBytesAvailable;
+
+    if bytesAvailable > 0
+        newBytes = read(dev, bytesAvailable, "uint8");
+        rxBuffer = [rxBuffer, char(newBytes(:).')]; %#ok<AGROW>
+    else
+        pause(0.005);
     end
 
-    line = readline(dev);
-    values = parseNumericLine(line);
-
-    if isempty(values)
-        continue;
+    if numel(rxBuffer) > maxBufferedChars
+        rxBuffer = rxBuffer((end - maxBufferedChars + 1):end);
+        droppedFrameCount = droppedFrameCount + 1;
     end
 
-    frameValues = [frameValues, values]; %#ok<AGROW>
-
-    while numel(frameValues) >= binCount
-        magnitude = frameValues(1:binCount);
-        frameValues = frameValues(binCount + 1:end);
-
-        frameIndex = frameIndex + 1;
-        set(barHandle, "YData", magnitude);
-        if xAxisMode == "frequency"
-            title(sprintf("FFT magnitude before HPS, frame %d", frameIndex));
-        else
-            title(sprintf("FFT magnitude before HPS, frame %d, %.4f Hz/bin", ...
-                          frameIndex, sampleRateHz / fftSize));
+    while true
+        lineEnd = regexp(rxBuffer, '[\r\n]', 'once');
+        if isempty(lineEnd)
+            break;
         end
+
+        frameLine = rxBuffer(1:(lineEnd - 1));
+        rxBuffer = rxBuffer((lineEnd + 1):end);
+        while ~isempty(rxBuffer) && (rxBuffer(1) == lfChar || rxBuffer(1) == crChar)
+            rxBuffer = rxBuffer(2:end);
+        end
+
+        if isempty(strtrim(frameLine))
+            continue;
+        end
+
+        values = parseHpsFrame(frameLine, header);
+
+        if numel(values) ~= binCount
+            if toc(lastDebugPreviewTime) >= debugPreviewPeriodSeconds
+                fprintf("Ignored line with %u values. Raw line: [%s]\n", ...
+                        numel(values), printablePreview(frameLine, 240));
+                lastDebugPreviewTime = tic;
+            end
+
+            droppedFrameCount = droppedFrameCount + 1;
+            continue;
+        end
+
+        frameCount = frameCount + 1;
+        barHandle.YData = values;
+
+        title(sprintf("Weighted HPS spectrum, frame %u", frameCount));
         drawnow limitrate;
+    end
+
+    if toc(lastStatusTime) >= statusPeriodSeconds
+        fprintf("Frames: %u, dropped: %u, buffered chars: %u, bytes waiting: %u\n", ...
+                frameCount, droppedFrameCount, numel(rxBuffer), dev.NumBytesAvailable);
+        lastStatusTime = tic;
     end
 end
 
 clear dev;
 
-function values = parseNumericLine(line)
-    text = char(line);
-    tokens = regexp(text, "[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", "match");
+function values = parseHpsFrame(frameLine, header)
+    values = [];
 
-    if isempty(tokens)
-        values = [];
+    frameLine = strtrim(frameLine);
+
+    if startsWith(frameLine, header)
+        payload = frameLine((numel(header) + 1):end);
+    else
+        payload = frameLine;
+    end
+
+    if isempty(payload)
         return;
     end
 
-    values = str2double(tokens);
-    values = values(~isnan(values));
+    validChars = isstrprop(payload, 'digit') | ...
+                 payload == ',' | payload == '.' | payload == '-' | ...
+                 payload == '+' | payload == 'e' | payload == 'E';
+    if ~all(validChars)
+        return;
+    end
+
+    parts = split(string(payload), ",");
+    parsed = str2double(parts).';
+
+    if any(isnan(parsed))
+        return;
+    end
+
+    values = parsed;
+end
+
+function text = printablePreview(rawText, maxLength)
+    if numel(rawText) > maxLength
+        rawText = rawText(1:maxLength);
+    end
+
+    rawText = strrep(rawText, char(13), '<CR>');
+    rawText = strrep(rawText, newline, '<LF>');
+
+    printable = rawText >= 32 & rawText <= 126;
+    rawText(~printable) = '?';
+
+    text = rawText;
 end

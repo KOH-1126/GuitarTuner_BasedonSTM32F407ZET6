@@ -62,6 +62,7 @@ uint16_t g_adc_buffer_b[TUNER_ADC_FRAME_SIZE];
 int16_t fft_in[TUNER_ADC_FRAME_SIZE];
 int16_t fft_spectrum[TUNER_RFFT_OUTPUT_SIZE];
 int16_t fft_mag[TUNER_FFT_BIN_COUNT];
+float hps_spectrum[TUNER_FFT_BIN_COUNT];
 Tuner_HpsPeak hps_peak;
 volatile uint16_t g_peak_bin = 0U;
 volatile float g_hps_peak_value = 0;
@@ -83,6 +84,8 @@ static void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void removeDC(const uint16_t *buffer, int16_t *removed, uint16_t size);
 void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length);
+void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length);
+static void Tuner_UartWriteText(const char *text);
 
 /* USER CODE END PFP */
 
@@ -169,7 +172,8 @@ int main(void)
       Tuner_FftMagnitudeQ15(fft_in, fft_spectrum, fft_mag);
 
       // HPS
-      Tuner_HpsFindPeak(fft_mag,
+      Tuner_HpsWeightedSpectrum(fft_mag,
+                                hps_spectrum,
                            TUNER_FFT_BIN_COUNT,
                            TUNER_ADC_SAMPLE_RATE_HZ,
                            TUNER_ADC_FRAME_SIZE,
@@ -182,7 +186,7 @@ int main(void)
       g_peak_frequency_hz = hps_peak.frequency_hz;
 
       // 串口输出测试2
-      Tuner_UartPrintFftMagnitude(fft_mag, TUNER_FFT_BIN_COUNT);
+      Tuner_UartPrintHpsSpectrum(hps_spectrum, TUNER_FFT_BIN_COUNT);
 
 
       __disable_irq();
@@ -444,7 +448,7 @@ void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length)
 {
   char tx_buffer[16];
 
-  printf("FFT:");
+  Tuner_UartWriteText("FFT:");
 
   for (uint16_t i = 0U; i < length; ++i)
   {
@@ -456,14 +460,56 @@ void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length)
 
     if (len > 0)
     {
+      const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
+                                  ? (uint16_t)len
+                                  : (uint16_t)(sizeof(tx_buffer) - 1U);
+
       HAL_UART_Transmit(&huart3,
                         (uint8_t *)tx_buffer,
-                        (uint16_t)len,
+                        tx_len,
                         HAL_MAX_DELAY);
     }
   }
 
-  printf("\r\n");
+  Tuner_UartWriteText("\r\n");
+}
+
+void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length)
+{
+  char tx_buffer[20];
+
+  Tuner_UartWriteText("HPS:");
+
+  for (uint16_t i = 0U; i < length; ++i)
+  {
+    const int len = snprintf(tx_buffer,
+                             sizeof(tx_buffer),
+                             "%s%.6g",
+                             (i == 0U) ? "" : ",",
+                             (double)spectrum[i]);
+
+    if (len > 0)
+    {
+      const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
+                                  ? (uint16_t)len
+                                  : (uint16_t)(sizeof(tx_buffer) - 1U);
+
+      HAL_UART_Transmit(&huart3,
+                        (uint8_t *)tx_buffer,
+                        tx_len,
+                        HAL_MAX_DELAY);
+    }
+  }
+
+  Tuner_UartWriteText("\r\n");
+}
+
+static void Tuner_UartWriteText(const char *text)
+{
+  HAL_UART_Transmit(&huart3,
+                    (uint8_t *)text,
+                    (uint16_t)strlen(text),
+                    HAL_MAX_DELAY);
 }
 
 int _write(int file, char *ptr, int len)

@@ -16,13 +16,14 @@ typedef struct
   float frequency_hz;
 } Tuner_HpsPeak;
 
-void Tuner_HpsFindPeak(const int16_t *magnitude,
-                          uint16_t length,
-                          uint32_t sample_rate_hz,
-                          uint16_t fft_size,
-                          float min_frequency_hz,
-                          float max_frequency_hz,
-                          Tuner_HpsPeak *peak);
+void Tuner_HpsWeightedSpectrum(const int16_t *magnitude,
+                               float *hps_spectrum,
+                               uint16_t length,
+                               uint32_t sample_rate_hz,
+                               uint16_t fft_size,
+                               float min_frequency_hz,
+                               float max_frequency_hz,
+                               Tuner_HpsPeak *peak);
 
 #ifdef __cplusplus
 }

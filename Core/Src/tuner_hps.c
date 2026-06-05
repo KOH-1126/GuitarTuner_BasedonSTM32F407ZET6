@@ -2,7 +2,14 @@
 
 #include <math.h>
 
-#define TUNER_HPS_LOG_EPSILON (1.0e-12f)
+#define TUNER_HPS_LOG_OFFSET (1.0f)
+
+static const float hps_weights[TUNER_HPS_HARMONICS] = {
+  1.0f,
+  0.8f,
+  0.6f,
+  0.4f,
+};
 
 static uint16_t FrequencyToBin(float frequency_hz, uint32_t sample_rate_hz, uint16_t fft_size)
 {
@@ -18,16 +25,17 @@ static uint16_t FrequencyToBin(float frequency_hz, uint32_t sample_rate_hz, uint
 
 static float Log10Magnitude(uint16_t magnitude)
 {
-  return log10f((float)magnitude + TUNER_HPS_LOG_EPSILON);
+  return log10f((float)magnitude + TUNER_HPS_LOG_OFFSET);
 }
 
-void Tuner_HpsFindPeak(const int16_t *magnitude,
-                          uint16_t length,
-                          uint32_t sample_rate_hz,
-                          uint16_t fft_size,
-                          float min_frequency_hz,
-                          float max_frequency_hz,
-                          Tuner_HpsPeak *peak)
+void Tuner_HpsWeightedSpectrum(const int16_t *magnitude,
+                               float *hps_spectrum,
+                               uint16_t length,
+                               uint32_t sample_rate_hz,
+                               uint16_t fft_size,
+                               float min_frequency_hz,
+                               float max_frequency_hz,
+                               Tuner_HpsPeak *peak)
 {
   uint16_t min_bin = FrequencyToBin(min_frequency_hz, sample_rate_hz, fft_size);
   uint16_t max_bin = FrequencyToBin(max_frequency_hz, sample_rate_hz, fft_size);
@@ -37,6 +45,11 @@ void Tuner_HpsFindPeak(const int16_t *magnitude,
   peak->value = 0.0f;
   peak->frequency_hz = 0.0f;
 
+  for (uint16_t i = 0U; i < length; ++i)
+  {
+    hps_spectrum[i] = 0.0f;
+  }
+
   if (length == 0U)
   {
     return;
@@ -44,7 +57,7 @@ void Tuner_HpsFindPeak(const int16_t *magnitude,
 
   if (min_bin == 0U)
   {
-    min_bin = 1U;
+    min_bin = 1U; //忽略直流分量
   }
 
   if (max_bin >= length)
@@ -59,7 +72,7 @@ void Tuner_HpsFindPeak(const int16_t *magnitude,
 
   for (uint16_t i = min_bin; i <= max_bin; ++i)
   {
-    float score = Log10Magnitude((uint16_t)magnitude[i]);
+    float score = hps_weights[0] * Log10Magnitude((uint16_t)magnitude[i]);
 
     for (uint16_t harmonic = 2U; harmonic <= TUNER_HPS_HARMONICS; ++harmonic)
     {
@@ -70,8 +83,10 @@ void Tuner_HpsFindPeak(const int16_t *magnitude,
         break;
       }
 
-      score += Log10Magnitude((uint16_t)magnitude[harmonic_bin]);
+      score += hps_weights[harmonic - 1U] * Log10Magnitude((uint16_t)magnitude[harmonic_bin]);
     }
+
+    hps_spectrum[i] = score;
 
     if ((peak->bin == 0U) || (score > best_score))
     {
