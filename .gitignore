@@ -1,0 +1,65 @@
+# Build output
+build/
+cmake-build-*/
+out/
+Debug/
+Release/
+
+# CMake/Ninja generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+build.ninja
+.ninja_deps
+.ninja_log
+
+# STM32CubeMX / STM32CubeIDE temporary files
+mx.scratch/
+.metadata/
+.settings/
+*.launch
+*.stldr
+
+# VS Code local workspace state
+.vscode/
+
+# Object, dependency, and analysis files
+*.o
+*.obj
+*.d
+*.su
+*.lst
+
+# Firmware build artifacts
+*.elf
+*.map
+*.hex
+*.bin
+*.list
+*.dis
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.orig
+*.swp
+*.swo
+*.user
+*.local
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Keep project configuration and generated source files tracked:
+#   *.ioc
+#   CMakeLists.txt
+#   CMakePresets.json
+#   cmake/
+#   Core/
+#   Drivers/
+#   startup_*.s
+#   *.ld
