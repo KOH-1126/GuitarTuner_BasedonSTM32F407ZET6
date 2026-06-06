@@ -5,10 +5,9 @@
 #define TUNER_HPS_LOG_OFFSET (1.0f)
 
 static const float hps_weights[TUNER_HPS_HARMONICS] = {
-  1.0f,
+  1.3f,
   0.8f,
-  0.6f,
-  0.4f,
+  0.2f,
 };
 
 static uint16_t FrequencyToBin(float frequency_hz, uint32_t sample_rate_hz, uint16_t fft_size)
@@ -78,7 +77,7 @@ void Tuner_HpsWeightedSpectrum(const int16_t *magnitude,
     {
       const uint32_t harmonic_bin = (uint32_t)i * harmonic;
 
-      if (harmonic_bin >= length)
+      if (harmonic_bin > 3*max_bin) // 3倍频以上不考虑，避免过高频率的干扰
       {
         break;
       }

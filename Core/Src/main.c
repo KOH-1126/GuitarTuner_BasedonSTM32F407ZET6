@@ -43,7 +43,7 @@
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define THRESHOLD_CALIBRATION_MULTIPLIER (2.4f) //根据实际情况调整，过高可能漏掉弱音符，过低可能误报噪声
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -55,6 +55,8 @@ TIM_HandleTypeDef htim3;
 UART_HandleTypeDef huart3;
 
 /* USER CODE BEGIN PV */
+#define TUNER_NOISE_CALIBRATION_COUNT (4U)
+
 volatile uint16_t g_adc1_raw = 0U;
 volatile float g_adc1_voltage = 0.0f;
 uint16_t g_adc_buffer_a[TUNER_ADC_FRAME_SIZE];
@@ -67,6 +69,12 @@ Tuner_HpsPeak hps_peak;
 volatile uint16_t g_peak_bin = 0U;
 volatile float g_hps_peak_value = 0;
 volatile float g_peak_frequency_hz = 0.0f;
+
+volatile float g_hps_peak_threshold = 0.0f;
+volatile uint16_t g_output_peak_bin = 0U;
+volatile float g_output_hps_peak_value = 0.0f;
+volatile float g_output_peak_frequency_hz = 0.0f;
+
 volatile uint8_t g_adc_buffer_a_full = 0U;
 volatile uint8_t g_adc_buffer_b_state = 0U;
 volatile uint32_t g_adc_frame_count = 0U;
@@ -85,6 +93,11 @@ static void MX_USART3_UART_Init(void);
 void removeDC(const uint16_t *buffer, int16_t *removed, uint16_t size);
 void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length);
 void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length);
+static void Tuner_CalibratePeakThreshold(void);
+static void Tuner_ProcessCurrentFrame(Tuner_HpsPeak *peak);
+static void Tuner_WaitForFreshFrameAt(uint32_t target_tick_ms, Tuner_HpsPeak *peak);
+static void Tuner_MarkBufferReading(void);
+static void Tuner_MarkBufferEmpty(void);
 static void Tuner_UartWriteText(const char *text);
 
 /* USER CODE END PFP */
@@ -141,6 +154,8 @@ int main(void)
     Error_Handler();
   }
 
+  Tuner_CalibratePeakThreshold();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -152,9 +167,7 @@ int main(void)
     /* USER CODE BEGIN 3 */
     if (g_adc_buffer_b_state == 1U)
     {
-      __disable_irq();
-      g_adc_buffer_b_state = 2U;
-      __enable_irq();
+      Tuner_MarkBufferReading();
 
       // 串口输出测试1
       // for(size_t i = 0U; i < TUNER_ADC_FRAME_SIZE; ++i)
@@ -162,36 +175,34 @@ int main(void)
       //   printf("%.2f\r\n", Tuner_AdcCountToVoltage(g_adc_buffer_b[i]));
       // }
 
-      // 去直流
-      removeDC(g_adc_buffer_b, fft_in, TUNER_ADC_FRAME_SIZE);
-
-      // 加窗
-      Tuner_ApplyHammingQ15(fft_in, fft_in, TUNER_ADC_FRAME_SIZE);
-
-      // FFT
-      Tuner_FftMagnitudeQ15(fft_in, fft_spectrum, fft_mag);
-
-      // HPS
-      Tuner_HpsWeightedSpectrum(fft_mag,
-                                hps_spectrum,
-                           TUNER_FFT_BIN_COUNT,
-                           TUNER_ADC_SAMPLE_RATE_HZ,
-                           TUNER_ADC_FRAME_SIZE,
-                           70.0f,
-                           450.0f,
-                           &hps_peak); //70Hz为C#2附近，450Hz为A4附近
+      // Process one complete frame: DC removal, window, FFT, and HPS.
+      Tuner_ProcessCurrentFrame(&hps_peak);
 
       g_peak_bin = hps_peak.bin;
       g_hps_peak_value = hps_peak.value;
       g_peak_frequency_hz = hps_peak.frequency_hz;
 
+      if (hps_peak.value > g_hps_peak_threshold)
+      {
+        g_output_peak_bin = hps_peak.bin;
+        g_output_hps_peak_value = hps_peak.value;
+        g_output_peak_frequency_hz = hps_peak.frequency_hz;
+      }
+      else if(hps_peak.value <= g_hps_peak_threshold / THRESHOLD_CALIBRATION_MULTIPLIER)
+      {
+        g_output_peak_bin = 0U;
+        g_output_hps_peak_value = 0.0f;
+        g_output_peak_frequency_hz = 0.0f;
+      }
+
       // 串口输出测试2
-      Tuner_UartPrintHpsSpectrum(hps_spectrum, TUNER_FFT_BIN_COUNT);
+      // Tuner_UartPrintHpsSpectrum(hps_spectrum, TUNER_FFT_BIN_COUNT);
+
+      // 串口输出测试3
+      printf("%.2f\r\n", g_output_peak_frequency_hz);
 
 
-      __disable_irq();
-      g_adc_buffer_b_state = 0U;
-      __enable_irq();
+      Tuner_MarkBufferEmpty();
     }
   }
   /* USER CODE END 3 */
@@ -425,6 +436,73 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
   {
     ++g_adc_overrun_count;
   }
+}
+
+static void Tuner_CalibratePeakThreshold(void)
+{
+  static const uint32_t calibration_offsets_ms[TUNER_NOISE_CALIBRATION_COUNT] = {
+    500U,
+    1000U,
+    1500U,
+    2000U,
+  };
+  const uint32_t start_tick = HAL_GetTick();
+  float threshold_sum = 0.0f;
+  Tuner_HpsPeak calibration_peak;
+
+  for (uint16_t i = 0U; i < TUNER_NOISE_CALIBRATION_COUNT; ++i)
+  {
+    Tuner_WaitForFreshFrameAt(start_tick + calibration_offsets_ms[i], &calibration_peak);
+    threshold_sum += calibration_peak.value;
+  }
+
+  g_hps_peak_threshold = THRESHOLD_CALIBRATION_MULTIPLIER * threshold_sum / (float)TUNER_NOISE_CALIBRATION_COUNT;
+}
+
+static void Tuner_WaitForFreshFrameAt(uint32_t target_tick_ms, Tuner_HpsPeak *peak)
+{
+  while ((int32_t)(HAL_GetTick() - target_tick_ms) < 0)
+  {
+  }
+
+  Tuner_MarkBufferEmpty();
+
+  while (g_adc_buffer_b_state != 1U)
+  {
+  }
+
+  Tuner_MarkBufferReading();
+  Tuner_ProcessCurrentFrame(peak);
+  Tuner_MarkBufferEmpty();
+}
+
+static void Tuner_ProcessCurrentFrame(Tuner_HpsPeak *peak)
+{
+  removeDC(g_adc_buffer_b, fft_in, TUNER_ADC_FRAME_SIZE);
+  Tuner_ApplyHammingQ15(fft_in, fft_in, TUNER_ADC_FRAME_SIZE);
+  Tuner_FftMagnitudeQ15(fft_in, fft_spectrum, fft_mag);
+  Tuner_HpsWeightedSpectrum(fft_mag,
+                            hps_spectrum,
+                            TUNER_FFT_BIN_COUNT,
+                            TUNER_ADC_SAMPLE_RATE_HZ,
+                            TUNER_ADC_FRAME_SIZE,
+                            70.0f,
+                            450.0f,
+                            peak);
+}
+
+static void Tuner_MarkBufferReading(void)
+{
+  __disable_irq();
+  g_adc_buffer_b_state = 2U;
+  __enable_irq();
+}
+
+static void Tuner_MarkBufferEmpty(void)
+{
+  __disable_irq();
+  g_adc_buffer_b_state = 0U;
+  __enable_irq();
 }
 
 void removeDC(const uint16_t *buffer, int16_t *removed, uint16_t size)

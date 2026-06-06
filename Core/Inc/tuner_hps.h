@@ -7,7 +7,7 @@ extern "C" {
 
 #include <stdint.h>
 
-#define TUNER_HPS_HARMONICS (4U)
+#define TUNER_HPS_HARMONICS (3U)
 
 typedef struct
 {
