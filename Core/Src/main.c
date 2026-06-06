@@ -66,11 +66,14 @@ int16_t fft_spectrum[TUNER_RFFT_OUTPUT_SIZE];
 int16_t fft_mag[TUNER_FFT_BIN_COUNT];
 float hps_spectrum[TUNER_FFT_BIN_COUNT];
 Tuner_HpsPeak hps_peak;
-volatile uint16_t g_peak_bin = 0U;
-volatile float g_hps_peak_value = 0;
-volatile float g_peak_frequency_hz = 0.0f;
+
+float delta = 0.0f;
+float alpha = 0.0f;
+float beta = 0.0f;
+float gamma_val = 0.0f;
 
 volatile float g_hps_peak_threshold = 0.0f;
+
 volatile uint16_t g_output_peak_bin = 0U;
 volatile float g_output_hps_peak_value = 0.0f;
 volatile float g_output_peak_frequency_hz = 0.0f;
@@ -178,17 +181,19 @@ int main(void)
       // Process one complete frame: DC removal, window, FFT, and HPS.
       Tuner_ProcessCurrentFrame(&hps_peak);
 
-      g_peak_bin = hps_peak.bin;
-      g_hps_peak_value = hps_peak.value;
-      g_peak_frequency_hz = hps_peak.frequency_hz;
-
       if (hps_peak.value > g_hps_peak_threshold)
       {
         g_output_peak_bin = hps_peak.bin;
         g_output_hps_peak_value = hps_peak.value;
         g_output_peak_frequency_hz = hps_peak.frequency_hz;
+        alpha = hps_spectrum[g_output_peak_bin-1];
+        beta = hps_spectrum[g_output_peak_bin];
+        gamma_val = hps_spectrum[g_output_peak_bin+1];
+        delta = 0.5f * (alpha - gamma_val) / (alpha - 2.0f * beta + gamma_val);
+        g_output_peak_frequency_hz += (delta * TUNER_ADC_SAMPLE_RATE_HZ) / (float)TUNER_ADC_FRAME_SIZE;
+        
       }
-      else if(hps_peak.value <= g_hps_peak_threshold / THRESHOLD_CALIBRATION_MULTIPLIER)
+      else
       {
         g_output_peak_bin = 0U;
         g_output_hps_peak_value = 0.0f;
@@ -200,6 +205,8 @@ int main(void)
 
       // 串口输出测试3
       printf("%.2f\r\n", g_output_peak_frequency_hz);
+
+
 
 
       Tuner_MarkBufferEmpty();
