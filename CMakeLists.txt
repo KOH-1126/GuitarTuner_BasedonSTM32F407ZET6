@@ -49,6 +49,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/tuner_fft.c
     Core/Src/tuner_hps.c
     Core/Src/tuner_window.c
+    Core/Src/music.c
     Drivers/CMSIS/DSP/Source/CommonTables/arm_common_tables.c
     Drivers/CMSIS/DSP/Source/CommonTables/arm_const_structs.c
     Drivers/CMSIS/DSP/Source/ComplexMathFunctions/arm_cmplx_mag_q15.c

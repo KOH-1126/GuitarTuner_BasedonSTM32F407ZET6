@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +29,7 @@
 #include "tuner_fft.h"
 #include "tuner_hps.h"
 #include "tuner_window.h"
+#include "music.h"
 
 /* USER CODE END Includes */
 
@@ -53,6 +55,7 @@ DMA_HandleTypeDef hdma_adc1;
 TIM_HandleTypeDef htim3;
 
 UART_HandleTypeDef huart3;
+UART_HandleTypeDef huart6;
 
 /* USER CODE BEGIN PV */
 #define TUNER_NOISE_CALIBRATION_COUNT (4U)
@@ -66,6 +69,7 @@ int16_t fft_spectrum[TUNER_RFFT_OUTPUT_SIZE];
 int16_t fft_mag[TUNER_FFT_BIN_COUNT];
 float hps_spectrum[TUNER_FFT_BIN_COUNT];
 Tuner_HpsPeak hps_peak;
+Note current_note;
 
 float delta = 0.0f;
 float alpha = 0.0f;
@@ -92,16 +96,19 @@ static void MX_DMA_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART3_UART_Init(void);
+static void MX_USART6_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void removeDC(const uint16_t *buffer, int16_t *removed, uint16_t size);
-void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length);
-void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length);
+// void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length);
+// void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length);
 static void Tuner_CalibratePeakThreshold(void);
 static void Tuner_ProcessCurrentFrame(Tuner_HpsPeak *peak);
 static void Tuner_WaitForFreshFrameAt(uint32_t target_tick_ms, Tuner_HpsPeak *peak);
 static void Tuner_MarkBufferReading(void);
 static void Tuner_MarkBufferEmpty(void);
-static void Tuner_UartWriteText(const char *text);
+// static void Tuner_UartWriteText(const char *text);
+static void Send2Screen(const char *format, ...);
+static void Note2Screen(const Note *note);
 
 /* USER CODE END PFP */
 
@@ -143,7 +150,9 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM3_Init();
   MX_USART3_UART_Init();
+  MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
+  Send2Screen("page 0");
   Tuner_HammingInit(TUNER_ADC_FRAME_SIZE);
   Tuner_FftInit();
 
@@ -158,7 +167,7 @@ int main(void)
   }
 
   Tuner_CalibratePeakThreshold();
-
+  Send2Screen("page 1");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -204,10 +213,11 @@ int main(void)
       // Tuner_UartPrintHpsSpectrum(hps_spectrum, TUNER_FFT_BIN_COUNT);
 
       // 串口输出测试3
-      printf("%.2f\r\n", g_output_peak_frequency_hz);
+      // printf("%.2f\r\n", g_output_peak_frequency_hz);
 
+      Frequency2Note(g_output_peak_frequency_hz, &current_note);
 
-
+      Note2Screen(&current_note);
 
       Tuner_MarkBufferEmpty();
     }
@@ -387,6 +397,39 @@ static void MX_USART3_UART_Init(void)
 }
 
 /**
+  * @brief USART6 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART6_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART6_Init 0 */
+
+  /* USER CODE END USART6_Init 0 */
+
+  /* USER CODE BEGIN USART6_Init 1 */
+
+  /* USER CODE END USART6_Init 1 */
+  huart6.Instance = USART6;
+  huart6.Init.BaudRate = 115200;
+  huart6.Init.WordLength = UART_WORDLENGTH_8B;
+  huart6.Init.StopBits = UART_STOPBITS_1;
+  huart6.Init.Parity = UART_PARITY_NONE;
+  huart6.Init.Mode = UART_MODE_TX_RX;
+  huart6.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart6.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart6) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART6_Init 2 */
+
+  /* USER CODE END USART6_Init 2 */
+
+}
+
+/**
   * Enable DMA controller clock
   */
 static void MX_DMA_Init(void)
@@ -529,73 +572,73 @@ void removeDC(const uint16_t *buffer, int16_t *removed, uint16_t size)
   }
 }
 
-void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length)
-{
-  char tx_buffer[16];
+// void Tuner_UartPrintFftMagnitude(const int16_t *magnitude, uint16_t length)
+// {
+//   char tx_buffer[16];
 
-  Tuner_UartWriteText("FFT:");
+//   Tuner_UartWriteText("FFT:");
 
-  for (uint16_t i = 0U; i < length; ++i)
-  {
-    const int len = snprintf(tx_buffer,
-                             sizeof(tx_buffer),
-                             "%s%d",
-                             (i == 0U) ? "" : ",",
-                             (int)magnitude[i]);
+//   for (uint16_t i = 0U; i < length; ++i)
+//   {
+//     const int len = snprintf(tx_buffer,
+//                              sizeof(tx_buffer),
+//                              "%s%d",
+//                              (i == 0U) ? "" : ",",
+//                              (int)magnitude[i]);
 
-    if (len > 0)
-    {
-      const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
-                                  ? (uint16_t)len
-                                  : (uint16_t)(sizeof(tx_buffer) - 1U);
+//     if (len > 0)
+//     {
+//       const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
+//                                   ? (uint16_t)len
+//                                   : (uint16_t)(sizeof(tx_buffer) - 1U);
 
-      HAL_UART_Transmit(&huart3,
-                        (uint8_t *)tx_buffer,
-                        tx_len,
-                        HAL_MAX_DELAY);
-    }
-  }
+//       HAL_UART_Transmit(&huart3,
+//                         (uint8_t *)tx_buffer,
+//                         tx_len,
+//                         HAL_MAX_DELAY);
+//     }
+//   }
 
-  Tuner_UartWriteText("\r\n");
-}
+//   Tuner_UartWriteText("\r\n");
+// }
 
-void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length)
-{
-  char tx_buffer[20];
+// void Tuner_UartPrintHpsSpectrum(const float *spectrum, uint16_t length)
+// {
+//   char tx_buffer[20];
 
-  Tuner_UartWriteText("HPS:");
+//   Tuner_UartWriteText("HPS:");
 
-  for (uint16_t i = 0U; i < length; ++i)
-  {
-    const int len = snprintf(tx_buffer,
-                             sizeof(tx_buffer),
-                             "%s%.6g",
-                             (i == 0U) ? "" : ",",
-                             (double)spectrum[i]);
+//   for (uint16_t i = 0U; i < length; ++i)
+//   {
+//     const int len = snprintf(tx_buffer,
+//                              sizeof(tx_buffer),
+//                              "%s%.6g",
+//                              (i == 0U) ? "" : ",",
+//                              (double)spectrum[i]);
 
-    if (len > 0)
-    {
-      const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
-                                  ? (uint16_t)len
-                                  : (uint16_t)(sizeof(tx_buffer) - 1U);
+//     if (len > 0)
+//     {
+//       const uint16_t tx_len = (len < (int)sizeof(tx_buffer))
+//                                   ? (uint16_t)len
+//                                   : (uint16_t)(sizeof(tx_buffer) - 1U);
 
-      HAL_UART_Transmit(&huart3,
-                        (uint8_t *)tx_buffer,
-                        tx_len,
-                        HAL_MAX_DELAY);
-    }
-  }
+//       HAL_UART_Transmit(&huart3,
+//                         (uint8_t *)tx_buffer,
+//                         tx_len,
+//                         HAL_MAX_DELAY);
+//     }
+//   }
 
-  Tuner_UartWriteText("\r\n");
-}
+//   Tuner_UartWriteText("\r\n");
+// }
 
-static void Tuner_UartWriteText(const char *text)
-{
-  HAL_UART_Transmit(&huart3,
-                    (uint8_t *)text,
-                    (uint16_t)strlen(text),
-                    HAL_MAX_DELAY);
-}
+// static void Tuner_UartWriteText(const char *text)
+// {
+//   HAL_UART_Transmit(&huart3,
+//                     (uint8_t *)text,
+//                     (uint16_t)strlen(text),
+//                     HAL_MAX_DELAY);
+// }
 
 int _write(int file, char *ptr, int len)
 {
@@ -606,6 +649,76 @@ int _write(int file, char *ptr, int len)
         HAL_MAX_DELAY);
 
     return len;
+}
+
+static void Send2Screen(const char *format, ...)
+{
+  static const uint8_t command_end[3] = {0xFFU, 0xFFU, 0xFFU};
+  char command[64];
+  va_list args;
+
+  va_start(args, format);
+  const int len = vsnprintf(command, sizeof(command), format, args);
+  va_end(args);
+
+  if (len <= 0)
+  {
+    return;
+  }
+
+  const uint16_t tx_len = (len < (int)sizeof(command))
+                              ? (uint16_t)len
+                              : (uint16_t)(sizeof(command) - 1U);
+
+  HAL_UART_Transmit(&huart6,
+                    (uint8_t *)command,
+                    tx_len,
+                    HAL_MAX_DELAY);
+  HAL_UART_Transmit(&huart6,
+                    (uint8_t *)command_end,
+                    sizeof(command_end),
+                    HAL_MAX_DELAY);
+}
+
+static void Note2Screen(const Note *note)
+{
+  Send2Screen("t0.txt=\"%c\"", note->name);
+  Send2Screen("n0.val=%d", note->octave);
+  if (note->sharp)
+  {
+    Send2Screen("t1.txt=\"#\"");
+  }
+  else
+  {
+    Send2Screen("t1.txt=\"\"");
+  }
+
+  if(note->error >=10)
+  {
+    Send2Screen("r4.val=0");
+    Send2Screen("r3.val=0");
+    Send2Screen("r2.val=0");
+    Send2Screen("r1.val=1");
+    if(note->error>30) Send2Screen("r0.val=1");
+    else Send2Screen("r0.val=0");
+  }
+  else if(note->error <= -10)
+  {
+    Send2Screen("r3.val=1");
+    Send2Screen("r2.val=0");
+    Send2Screen("r1.val=0");
+    Send2Screen("r0.val=0");
+    if(note->error<-30) Send2Screen("r4.val=1");
+    else Send2Screen("r4.val=0");
+  }
+  else
+  {
+    Send2Screen("r4.val=0");
+    Send2Screen("r3.val=0");
+    Send2Screen("r2.val=1");
+    Send2Screen("r1.val=0");
+     Send2Screen("r0.val=0");
+  }
 }
 /* USER CODE END 4 */
 
