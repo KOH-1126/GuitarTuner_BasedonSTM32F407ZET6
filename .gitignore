@@ -1,65 +1,75 @@
-# Build output
-build/
+# Build directories
+/build/
+/out/
 cmake-build-*/
-out/
 Debug/
 Release/
 
-# CMake/Ninja generated files
+# CMake and Ninja generated files
 CMakeCache.txt
 CMakeFiles/
+CTestTestfile.cmake
 cmake_install.cmake
+install_manifest.txt
 compile_commands.json
 build.ninja
 .ninja_deps
 .ninja_log
 
-# STM32CubeMX / STM32CubeIDE temporary files
-mx.scratch/
-.metadata/
-.settings/
-*.launch
-*.stldr
-
-# VS Code local workspace state
-.vscode/
-
-# Object, dependency, and analysis files
+# Compiler and linker outputs
 *.o
 *.obj
 *.d
+*.dep
 *.su
 *.lst
-
-# Firmware build artifacts
 *.elf
+*.axf
 *.map
 *.hex
 *.bin
 *.list
 *.dis
 
-# Logs and temporary files
+# STM32CubeMX / STM32CubeIDE local state
+.metadata/
+.settings/
+mx.scratch/
+*.launch
+*.stldr
+
+# MATLAB / Simulink generated files
+slprj/
+*_ert_rtw/
+*_grt_rtw/
+*_slrt_rtw/
+codegen/
+*.slxc
+*.autosave
+*.asv
+
+# Editor and IDE state
+.vscode/
+.idea/
+*.code-workspace
+
+# Logs, temporary files, and local overrides
 *.log
 *.tmp
+*.temp
 *.bak
 *.orig
 *.swp
 *.swo
+*~
 *.user
 *.local
 
-# OS files
+# OS-generated files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Keep project configuration and generated source files tracked:
-#   *.ioc
-#   CMakeLists.txt
-#   CMakePresets.json
-#   cmake/
-#   Core/
-#   Drivers/
-#   startup_*.s
-#   *.ld
+# Project configuration, generated source, models, and reference files are
+# intentionally tracked (for example: *.ioc, *.mxproject, *.slx, *.m, *.mat,
+# CMakeLists.txt, CMakePresets.json, Core/, Drivers/, cmake/, *.s, and *.ld).

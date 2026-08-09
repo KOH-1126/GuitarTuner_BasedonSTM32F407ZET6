@@ -1,0 +1,10 @@
+config load "D:\EngineeringFiles\STM32-HAL\STM32_GuitarTuner\TunerAlgorithm\TunerAlgorithm.ioc"
+project toolchain STM32CubeIDE
+
+SetStructure Advanced
+
+project setCustomFWPath "D:\STM32Cube\Repository\STM32Cube_FW_F4_V1.28.3"
+
+project generate 
+
+exit wait
