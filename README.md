@@ -7,6 +7,14 @@
 
 ## 效果展示
 
+### 硬件总览
+
+<img src="show/all.jpg" alt="STM32F407 开发板、麦克风模块和串口屏的硬件连接总览" width="700">
+
+图中展示了 STM32F407 开发板、麦克风模块和串口屏的实物连接。
+
+### 调音演示
+
 | 开机初始化 | 实时调音 |
 | --- | --- |
 | <img src="show/initializing.jpg" alt="开机采集环境噪声并设置阈值" width="300"> | <img src="show/tunning.jpg" alt="调音器识别 D4 并显示音准" width="300"> |
@@ -138,6 +146,14 @@ $$
 A standalone tuner built around an STM32F407. A microphone captures the audio; the microcontroller estimates its fundamental frequency and sends the detected note, octave, and tuning offset to a serial touch display. The project spans audio sampling, embedded signal processing, and the display interface.
 
 ## Demo
+
+### Hardware overview
+
+<img src="show/all.jpg" alt="Overall hardware setup with STM32F407 board, microphone module, and serial display" width="700">
+
+The photo shows the STM32F407 development board, microphone module, and serial display connected together.
+
+### Tuning demo
 
 | Startup calibration | Live tuning |
 | --- | --- |
